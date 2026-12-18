@@ -1,0 +1,13 @@
+name: vesicle-baseline
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11.18
+  - pip=26.3.1
+  - pip:
+      - --extra-index-url https://download.pytorch.org/whl/cpu
+      - torch==2.15.0+cpu
+      - numpy==2.4.6
+      - matplotlib==3.11.2
+      - pytest==9.2.0
