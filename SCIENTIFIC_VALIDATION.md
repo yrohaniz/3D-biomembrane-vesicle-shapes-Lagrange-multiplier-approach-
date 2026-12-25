@@ -216,3 +216,135 @@ Initial Phase II-A run — 12 passed in 4.87 s (seven Phase I, five new).
 After adding two analytical cases and the batch regression, 15 passed in
 7.01 s. Each run reported one internal PyTorch FutureWarning about
 torch.jit.script during the functional checkpoint reference check.
+
+## Phase II-B.1 — Geometry of the original CPU checkpoint
+
+### Method and reproduction
+
+From the repository root in the existing vesicle-baseline environment, run
+the following PowerShell commands. The local Matplotlib cache avoids a
+Windows font-cache permission warning. All outputs are ignored by Git.
+
+~~~powershell
+$env:MPLCONFIGDIR = Join-Path $PWD "outputs\mpl"
+python -m analysis.checkpoint_geometry
+$pytestTemp = Join-Path $env:TEMP ("vesicle-pytest-" + [guid]::NewGuid().ToString())
+python -m pytest -q -s -x tests --durations=10 --basetemp "$pytestTemp" -p no:cacheprovider
+~~~
+
+The script verifies the Phase I SHA-256 before restricted CPU loading of
+the same bytes (weights_only=True). It loads the finite float64 tensors
+strictly into the original PhaseFieldNet in evaluation mode. Inference
+uses one CPU thread and batches of at most 16,384 points. Only gradient
+evaluation at refined roots uses a differentiation graph.
+
+Coordinates are in the solver's spatial units. From the positive-phase
+origin, sample each unit direction d along r d up to the first face of
+the cube [−2.7,2.7]³, at r = 2.7 / max |dᵢ|. Use 8,192 equal intervals
+per Cartesian half-axis and 512 per sphere direction. Record exact sample
+zeros once and bisect every strict sign change to a bracket width ≤ 1e−12.
+The reported root is the bracket midpoint. This tolerance applies to r,
+not to the phase residual. The scan does not stop at the first crossing.
+
+### Cartesian intercepts
+
+Each half-axis had one detected crossing. The table gives signed positions
+and signed residuals. Distances on the negative rays are the absolute
+values of the negative coordinates.
+
+| Axis | Negative intercept | φ there | Positive intercept | φ there | Diameter | Midpoint |
+|---|---:|---:|---:|---:|---:|---:|
+| x | −0.932438353441 | +2.19e−12 | 0.936646462791 | −5.28e−12 | 1.86908482 | 0.00210405 |
+| y | −1.150188218093 | +4.18e−12 | 1.167301442432 | +2.83e−12 | 2.31748966 | 0.00855661 |
+| z | −0.922231902728 | +4.81e−12 | 0.917885934837 | −5.10e−12 | 1.84011784 | −0.00217298 |
+
+Diameters are differences of signed intercepts. Midpoints are their
+averages along separate chords and do not determine the 3D centroid.
+
+### Directional sampling and convergence
+
+For i = 0,…,N−1 the Fibonacci construction uses z = 1 − (2i+1)/N,
+azimuth iπ(3−√5) and transverse radius √(1−z²). Every sampled ray
+ended in negative phase and had exactly one detected crossing. Missing
+and multiple counts were both zero at all resolutions. The largest
+absolute residual across the sphere scans was 4.49e−12 or less.
+
+| N | Minimum r | Maximum r | Mean r | Population SD | SD / mean |
+|---:|---:|---:|---:|---:|---:|
+| 256 | 0.88838842 | 1.18080134 | 0.99999956 | 0.07326933 | 7.32694% |
+| 1,024 | 0.88822371 | 1.18195712 | 0.99999361 | 0.07327558 | 7.32760% |
+| 4,096 | 0.88828080 | 1.18311604 | 0.99999165 | 0.07327770 | 7.32783% |
+
+| N | Shortest sampled direction (x,y,z) | Longest sampled direction (x,y,z) |
+|---:|---|---|
+| 256 | (0.56623, −0.00683, −0.82422) | (0.20014, 0.97845, 0.05078) |
+| 1,024 | (0.56985, −0.02751, −0.82129) | (0.19303, 0.98084, 0.02637) |
+| 4,096 | (0.55558, −0.03294, −0.83081) | (0.19477, 0.98057, −0.02319) |
+
+Doubling the radial intervals to 1,024 on the same 4,096 rays preserved
+all crossing counts and changed any radius by at most 3.30e−13. Increasing
+angular resolution from 1,024 to 4,096 changed the mean by 1.96e−6 and
+the sampled maximum by 1.16e−3. Direction sets are non-nested and extrema
+are sample estimates. The origin-relative radii support a star-shaped
+description at these resolutions. Tangencies, narrowly spaced pairs of
+roots and features between rays can escape detection. These measurements
+do not establish global topology, spherical symmetry or an ellipsoidal model.
+
+### Local effective thickness
+
+At each crossing the original auto_diff gives the full spatial gradient.
+The diagnostic ε_eff = (1−φ²)/(√2 ‖∇φ‖) reduces to 1/(√2 ‖∇φ‖) at zero.
+At the zero-level surface, ε_eff estimates the phase-field interface-width
+parameter from the local normal slope. The gradient magnitude gives the
+absolute normal derivative, even when the sampling ray meets the surface
+obliquely. The conversion assumes the slope of a tanh profile at its center.
+The source selects
+epsilon_list[17] = 0.0375. This is a comparison value only. The historical
+training value has not been independently verified.
+
+| N | Min | Max | Mean | Population SD | Median | SD / mean | Mean / 0.0375 − 1 |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 256 | 0.03713383 | 0.03793715 | 0.03745917 | 0.00014293 | 0.03746574 | 0.38155% | −0.10889% |
+| 1,024 | 0.03711648 | 0.03792436 | 0.03745916 | 0.00014295 | 0.03746384 | 0.38163% | −0.10890% |
+| 4,096 | 0.03710310 | 0.03794794 | 0.03745918 | 0.00014294 | 0.03746561 | 0.38158% | −0.10886% |
+
+At 4,096 directions individual departures span −1.0584% to +1.1945%.
+The statistics and histogram are direction-weighted. Each direction
+carries equal weight, approximating uniform solid angle.
+A surface-area average would require weighting by the local area per
+solid angle. A slope at a single level cannot validate the full phase-field
+profile along the normal. The diagnostic also does not establish
+physical accuracy or convergence of the original optimization.
+
+### Outputs and verification
+
+The ignored outputs/checkpoint_geometry directory contains measurements.json
+and per-scan CSV files. Each row records one refined crossing. The zero-based
+`ray` indexes the scan direction. Multiply the unit vector (`dx`, `dy`, `dz`)
+by `r` to recover the spatial point. At that point, `phi` is the signed
+residual, `dphi_dx`, `dphi_dy`, `dphi_dz` are signed Cartesian partial
+derivatives and `epsilon_eff` is the local estimate defined above.
+The axis order is +x, −x, +y, −y, +z, −z. Four figures are saved as 300 dpi
+PNG and PDF. The phase images in the PDF are raster layers.
+
+- 01_sections shows three 601×601 central slices over [−1.5,1.5]².
+- 02_profiles shows the full axis bounds with enlarged crossing regions.
+- 03_contours overlays interpolated slice contours and a unit circle.
+- 04_thickness uses the 4,096-direction sample and 40 equal-width bins.
+
+The shared contour axes in 03_contours follow the same coordinate order
+as the individual panels in 01_sections. The unit circle is centered at
+the origin in each plane.
+
+| Plane | Horizontal (first coordinate) | Vertical (second coordinate) | Fixed |
+|---|---|---|---|
+| xy | x | y | z = 0 |
+| xz | x | z | y = 0 |
+| yz | y | z | x = 0 |
+
+Plot contours have grid interpolation error. The numerical statistics use
+refined network roots directly. A Windows run took 5.52 s for the analysis
+including figure generation after imports, with approximately 440 MiB
+peak process working set. The suite passed 21 tests including six geometry
+cases covering centered and translated spheres and ellipsoids, missing
+and multiple roots, and exact scan zeros.
