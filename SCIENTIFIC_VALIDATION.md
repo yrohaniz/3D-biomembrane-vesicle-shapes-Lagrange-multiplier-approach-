@@ -348,3 +348,288 @@ including figure generation after imports, with approximately 440 MiB
 peak process working set. The suite passed 21 tests including six geometry
 cases covering centered and translated spheres and ellipsoids, missing
 and multiple roots, and exact scan zeros.
+
+## Phase II-B.2a — Solid-angle integration of the checkpoint zero level
+
+### Geometry and scope
+
+Use the origin as the ray source and unit density throughout the enclosed
+region. For direction **n**, the sampled boundary point is R(**n**)**n**.
+The following quantities describe the sharp zero level. The source's A_0
+and V_0 are prescribed training targets. The diffuse-interface functionals
+depend on the field away from zero and were not evaluated here. Historical
+recollections are separate provenance information and supply no numerical
+inputs. These geometric results cannot decide constraint satisfaction,
+historical parameter values, bending energy, equilibrium or optimizer convergence.
+
+The radial volume element is ρ² dρ dΩ for 0 ≤ ρ ≤ R. Integrating 1, ρ**n**
+and ρ²**nn**ᵀ over ρ gives the volume and the first two raw moments.
+Dividing the moments by volume and subtracting the centroid outer product
+from the second gives the centered volume covariance.
+
+$$
+V=\tfrac13\int R^3\,d\Omega,\qquad
+\mathbf c=\frac{\int R^4\mathbf n\,d\Omega}{4V},\qquad
+C=\frac{\int R^5\mathbf n\mathbf n^T\,d\Omega}{5V}-\mathbf c\mathbf c^T.
+$$
+
+The positive interior fixes the outward normal **N** = −∇φ/‖∇φ‖.
+A surface element projected perpendicular to the ray has area
+(**n**·**N**) dA and subtends dΩ at distance R. Thus its projected area
+equals R² dΩ and A = ∫ R²/(**n**·**N**) dΩ. No faceted area enters the sum.
+
+For a unit ball, symmetry gives equal coordinate second moments, each
+one third of the mean squared radius (3/5). Scaling and rotating the ball
+gives C = Q diag(a²,b²,c²) Qᵀ / 5. Diagonalizing the symmetric C therefore
+gives semi-axes √(5λᵢ) in descending order. This equivalent uniform ellipsoid
+matches normalized second moments. It imposes no surface fit or volume match.
+
+A sphere of area A has radius R_A = √(A/(4π)) and volume 4πR_A³/3.
+Dividing V by this volume yields v = 6√π V/A^(3/2) = (R_V/R_A)³,
+where R_V = (3V/(4π))^(1/3). In solver length units, radii, centroid,
+width and semi-axes have dimension L, area and covariance L², volume and
+third radial moments L³. Projection, v and axis ratios are dimensionless.
+
+### Sampling and safeguards
+
+F denotes Fibonacci directions with weights 4π/N. The product rule uses
+NumPy leggauss nodes μ = cos θ and weights wᵢ on [−1,1]. Since dΩ = dμ dα
+in increasing μ order, each of 2m azimuths α = 2πj/(2m), j = 0,…,2m−1,
+has weight wᵢπ/m at polar node i. Both rules require positive weights summing
+to 4π within 1e−12 and unit directions within 1e−13.
+
+The II-B.1 loader, positive origin, negative cube endpoints, 512-interval
+ray scan and 1e−12 bracket tolerance were reused. Every scan had exactly one
+detected root per ray, positive finite radii, finite nonzero gradients and
+positive outward projections. Maximum absolute phase residual was 4.81e−12
+(guard 1e−9 allows for steep local slopes). Invalid samples fail the run.
+No denominators or reduced volumes are clipped. The relative isoperimetric
+gap (A³−36πV²)/A³ must be ≥ −1e−12, allowing accumulation roundoff near
+a sphere. A larger deficit calls for investigation including refinement.
+Finite samples cannot prove global star-shapedness or exclude unresolved
+pairs of crossings, tangencies or features between rays.
+
+### Analytical verification
+
+Tests use the positive quadratic intersection of each ray with a quadric
+and its analytic implicit gradient. Exact volume is 4πabc/3. For a sphere,
+A = 4πr². For a prolate spheroid (a,b,b), e² = 1−b²/a² and
+A = 2πb²[1 + a asin(e)/(be)]. For an oblate spheroid (a,a,c),
+e² = 1−c²/a² and A = 2πa²[1 + (1−e²) atanh(e)/e].
+The rotated case checks the full rotated covariance and distinct axes.
+No elementary triaxial area or reduced-volume reference is assumed.
+
+Maximum absolute discrepancies at 48×96 (componentwise for vectors and tensors).
+
+| Surface | V | A | v | Centroid | C | Eigenvalues | Semi-axes |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Unit sphere | 5.33e−15 | 0 | 1.33e−15 | 6.91e−17 | 1.86e−15 | 1.83e−15 | 4.66e−15 |
+| Sphere r=1.7 | 7.11e−15 | 0 | 4.44e−16 | 8.70e−17 | 4.88e−15 | 5.00e−15 | 7.33e−15 |
+| Sphere r=1.2, center (0.24,−0.17,0.11) | 3.55e−15 | 3.55e−15 | 2.22e−16 | 1.12e−15 | 2.05e−15 | 2.22e−15 | 4.66e−15 |
+| Prolate (1.5,1,1) | 1.07e−14 | 2.13e−14 | 1.11e−16 | 1.33e−16 | 1.39e−15 | 1.39e−15 | 2.66e−15 |
+| Oblate (1.2,1.2,0.8) | 1.87e−14 | 3.02e−14 | 6.66e−16 | 7.06e−17 | 6.11e−16 | 6.11e−16 | 2.00e−15 |
+| Rotated (1.4,1.1,0.85) | 7.11e−15 | — | — | 1.82e−16 | 9.71e−16 | 8.33e−16 | 1.55e−15 |
+
+For identifiable axes the absolute dot product differed from unity by
+at most 2.23e−16. Repeated eigenspaces have no unique basis. The 1e−11
+absolute benchmark budget allows smooth quadrature truncation, thousands
+of float64 contributions and eigendecomposition on order-one shapes.
+The F4096 sphere check uses 2e−5 for nonconstant moments because the
+Fibonacci rule has finite angular sampling error even for low harmonics.
+Tests also exercise invalid weights, roots, gradients, orientations,
+boundary signs, multiple crossings and isoperimetric failure.
+
+### Angular quadrature comparison
+
+Seconds cover direction generation, root finding, gradients and integration.
+The first run includes PyTorch startup overhead. Products denote polar × azimuthal orders.
+
+| Rule | A | V | v | Min projection | Seconds |
+|---|---:|---:|---:|---:|---:|
+| F256 | 12.839075279 | 4.257275252 | 0.984140941 | 0.951543 | 0.626 |
+| F1024 | 12.838944028 | 4.257211567 | 0.984141310 | 0.951381 | 0.084 |
+| F4096 | 12.838893927 | 4.257190724 | 0.984142252 | 0.951152 | 0.293 |
+| F16384 | 12.838895510 | 4.257191570 | 0.984142266 | 0.951196 | 1.141 |
+| 12×24 | 12.838896334 | 4.257191067 | 0.984142055 | 0.952708 | 0.039 |
+| 24×48 | 12.838894689 | 4.257191235 | 0.984142283 | 0.951153 | 0.088 |
+| 48×96 | 12.838894689 | 4.257191235 | 0.984142283 | 0.951310 | 0.323 |
+| 96×192 | 12.838894689 | 4.257191235 | 0.984142283 | 0.951187 | 1.142 |
+
+| Rule | Centroid (x,y,z) | Magnitude | Eigenvalues | Semi-axes |
+|---|---|---:|---|---|
+| F256 | 0.00028147, -0.00005518, 0.00000348 | 0.00028685 | 0.27849020, 0.18140820, 0.16379183 | 1.18002162, 0.95238701, 0.90496361 |
+| F1024 | 0.00025330, -0.00015555, -0.00001518 | 0.00029764 | 0.27849265, 0.18136771, 0.16382647 | 1.18002679, 0.95228070, 0.90505930 |
+| F4096 | 0.00025460, -0.00015419, -0.00001455 | 0.00029801 | 0.27849310, 0.18136092, 0.16383170 | 1.18002775, 0.95226289, 0.90507377 |
+| F16384 | 0.00025298, -0.00015504, -0.00001521 | 0.00029710 | 0.27849302, 0.18136130, 0.16383145 | 1.18002758, 0.95226388, 0.90507308 |
+| 12×24 | 0.00025299, -0.00015500, -0.00001520 | 0.00029708 | 0.27849295, 0.18136121, 0.16383155 | 1.18002744, 0.95226365, 0.90507333 |
+| 24×48 | 0.00025297, -0.00015503, -0.00001520 | 0.00029709 | 0.27849302, 0.18136120, 0.16383153 | 1.18002759, 0.95226362, 0.90507329 |
+| 48×96 | 0.00025297, -0.00015503, -0.00001520 | 0.00029709 | 0.27849302, 0.18136120, 0.16383153 | 1.18002759, 0.95226362, 0.90507329 |
+| 96×192 | 0.00025297, -0.00015503, -0.00001520 | 0.00029709 | 0.27849302, 0.18136120, 0.16383153 | 1.18002759, 0.95226362, 0.90507329 |
+
+Successive changes within a rule use absolute differences divided by the
+preceding magnitude for A, V and v. The JSON retains absolute changes for
+all components. A relative change is null if the preceding magnitude is
+at most √(float64 machine epsilon), about 1.49e−8 in the reported solver
+units. This reporting convention avoids division by zero and amplification
+of small absolute variations near zero. It is separate from test tolerances.
+The last three columns give maximum
+absolute component changes to avoid division by small coordinates.
+
+| Finer rule | Relative A | Relative V | Relative v | Centroid | Eigenvalues | Semi-axes |
+|---|---:|---:|---:|---:|---:|---:|
+| F1024 | 1.02e-5 | 1.50e-5 | 3.75e-7 | 1.00e-4 | 4.05e-5 | 1.06e-4 |
+| F4096 | 3.90e-6 | 4.90e-6 | 9.57e-7 | 1.36e-6 | 6.79e-6 | 1.78e-5 |
+| F16384 | 1.23e-7 | 1.99e-7 | 1.39e-8 | 1.62e-6 | 3.79e-7 | 9.94e-7 |
+| 24×48 | 1.28e-7 | 3.94e-8 | 2.32e-7 | 3.21e-8 | 6.88e-8 | 1.46e-7 |
+| 48×96 | 1.50e-13 | 2.71e-14 | 2.52e-13 | 2.73e-14 | 6.55e-15 | 1.80e-14 |
+| 96×192 | 2.91e-15 | 3.76e-15 | 5.64e-16 | 6.71e-15 | 9.44e-16 | 2.55e-15 |
+
+F16384 versus 96×192 differs by 8.2073e−7 in A, 3.3501e−7 in V and
+1.6923e−8 in v (relative 6.39e−8, 7.87e−8 and 1.72e−8 respectively).
+Maximum component differences are 9.78e−9 for the centroid, 1.01e−7 for
+eigenvalues and 2.66e−7 for semi-axes.
+
+### Radial sensitivity analysis
+
+Doubling radial intervals to 1,024
+on the same 96×192 rays changed R by at most 3.73e−13 and left A, V and v
+unchanged at machine precision. This checks radial sampling separately.
+The two angular rules share the same solver and root algorithm. The rapid
+product-rule stabilization and nonmonotonic Fibonacci changes are empirical
+observations, not integration error bounds.
+
+### Finest product-rule measurements
+
+The minimum, maximum and solid-angle mean of **n**·**N** were 0.95118650,
+0.99999772 and 0.98467603. The isoperimetric gap was 0.03146397.
+The centroid offset 0.00029709 describes the whole enclosed volume.
+The earlier chord midpoints sample just three lines.
+
+$$
+C=\begin{pmatrix}
+0.1781650664 & 0.0204063513 & 0.0096958183\\
+0.0204063513 & 0.2739864641 & 0.0041713151\\
+0.0096958183 & 0.0041713151 & 0.1715342236
+\end{pmatrix}.
+$$
+
+| Axis | Eigenvalue | Semi-axis | Unit direction (x,y,z) |
+|---|---:|---:|---|
+| a | 0.2784930223 | 1.18002759 | (0.20424790, 0.97727991, 0.05662828) |
+| b | 0.1813611990 | 0.95226362 | (0.73810624, −0.19174391, 0.64686432) |
+| c | 0.1638315327 | 0.90507329 | (−0.64302564, 0.09032299, 0.76049970) |
+
+Signs put the largest absolute component positive. Either sign defines
+the same line. Acute major-axis angles to x, y, z are 78.2145°, 12.2368°,
+86.7537°. Ratios a/b, a/c and b/c are 1.239182, 1.303792 and 1.052140.
+
+### Algebraic consistency checks
+
+These identities check arithmetic on shared samples. They provide no
+independent estimate of the quadrature error.
+Solid-angle means of R, R² and R³ are 0.9999916967, 1.0053530086 and
+1.0163295431. The variance is 0.0053696151. Expanding around m = ⟨R⟩,
+the first-order centered term vanishes. The three contributions to ⟨R³⟩ are
+m³ = 0.999975090226, 3m Var(R) = 0.016108711654 and the third central
+moment 0.000245741246. The residual is 8.88e−16. Thus a near-unit mean
+radius does not imply a unit equivalent-volume radius. R_V = 1.0054138187
+and R_A = 1.0107852278 give the same v within 4.44e−16.
+
+### Local interface width
+
+For each local slope estimate from II-B.1, use either solid angles or
+surface elements as weights. Divide the weighted sum and weighted squared
+deviations by total weight, taking the square root for population SD.
+
+| Rule and weighting | Mean ε_eff | SD |
+|---|---:|---:|
+| F4096 directions | 0.03745917705 | 0.00014293815 |
+| F4096 area | 0.03745971422 | 0.00014383570 |
+| 96×192 solid angle | 0.03745917603 | 0.00014293958 |
+| 96×192 area | 0.03745971330 | 0.00014383693 |
+
+Pearson correlation of R and ε_eff on the regenerated F4096 sample was
++0.02319367. Weak linear association across these spatial samples does
+not imply independence or causality. The slope estimate remains local.
+
+### Radial deviation from the moment-equivalent ellipsoid
+
+Each rule uses its own volume centroid and centered covariance. With
+$M=(5C)^{-1}$, substitute $\mathbf x=R\mathbf n$ into
+$(\mathbf x-\mathbf c)^T M(\mathbf x-\mathbf c)=1$. Define
+
+$$
+A_n=\mathbf n^T M\mathbf n,\qquad B_n=\mathbf n^T M\mathbf c,\qquad
+H=1-\mathbf c^T M\mathbf c.
+$$
+
+Positive definite C gives $A_n>0$. The ray origin must be strictly inside
+the ellipsoid ($H>0$), so $A_nR^2-2B_nR-H=0$ has one positive root.
+For $D=B_n^2+A_nH$, evaluate $R_{\rm ell}=(B_n+\sqrt D)/A_n$,
+using the equivalent $H/(\sqrt D-B_n)$ for negative $B_n$ to avoid
+cancellation. Invalid metrics, origin placement or intersections stop the
+analysis. Crossing IDs are checked for range, integer type and uniqueness
+before scattering radii into input order, preserving quadrature pairings.
+
+The difference $\Delta R=R_{\rm NN}-R_{\rm ell}$ compares points on the
+same ray from the origin. It is neither a shortest Euclidean distance nor
+a normal displacement. The reference matches moments without optimizing
+a least-squares fit. An analytical regression uses the rotated triaxial
+benchmark translated by (0.13, −0.08, 0.17). Independent line intersections
+in unit-ball coordinates gave a maximum radial discrepancy of 4.00e−15
+after recovering the ellipsoid from its integrated moments.
+
+The first three rows use solid-angle weights normalized by their sum.
+RMS is the square root of the weighted mean square. Extrema are sampled.
+
+| Quantity | F4096 | GL96 (96×192) |
+|---|---:|---:|
+| Mean signed deviation | −0.00039614491 | −0.00039614187 |
+| Mean absolute deviation | 0.00759638141 | 0.00759560108 |
+| RMS deviation | 0.00955872449 | 0.00955872853 |
+| Minimum signed deviation | −0.02670210052 | −0.02676903738 |
+| Maximum signed deviation | +0.02292112365 | +0.02300365030 |
+| Maximum absolute deviation | 0.02670210052 | 0.02676903738 |
+| Ellipsoid volume, 4πabc/3 | 4.26011835769 | 4.26011880925 |
+| (V − V_ell) / V_ell | −0.06872189% | −0.06872048% |
+
+| Rule | Minimum and largest absolute deviation direction | Maximum signed deviation direction |
+|---|---|---|
+| F4096 | (−0.314264, −0.948117, −0.048096) | (−0.718065, −0.523820, 0.458252) |
+| GL96 | (−0.351084, −0.932808, −0.081297) | (−0.706592, −0.542187, 0.454709) |
+
+The similar volumes coexist with local deviations of both signs. The
+sampled extrema depend on angular resolution. Per-ray signed differences
+are stored as delta_R in the NumPy archives.
+
+### Reproduction and figures
+
+Use the II-B.1 environment, Matplotlib cache and pytest commands above.
+From the repository root run `python -m analysis.radial_geometry`.
+No prior output is needed. The original four-figure run took 10.82 s
+with approximately 481 MiB peak Windows working set. The refined five-figure
+run took 12.50 s with a 532 MiB peak using one PyTorch CPU thread.
+The loader batches up to 16,384 points and gradients use 2,048-point chunks.
+
+The ignored outputs/radial_geometry directory contains geometry.json
+(including timings and successive changes), per-rule NumPy archives and
+300 dpi PNG and PDF exports. The first two figures use the ordered 96×192
+grid with a repeated display seam and separately sampled poles. These are
+orthographic radial visualizations with equal scales. Lighting indicates
+shape only. The axes and orange ellipsoid wireframe are overlays. No
+marching-cubes reconstruction enters the analysis. Figure 2 uses the unit
+camera vector (−e₁ + e₂ + e₃)/√3 for orthonormal principal directions eᵢ.
+Every projected axis retains √(2/3) of its length, checked within 1e−13.
+Figure 3 shows successive relative changes. Figure 4, **Effective interface
+width versus radial distance**, plots the effective interface-width parameter
+$\epsilon_{\mathrm{eff}}$ inferred from the zero-level phase-field gradient
+against radial distance from the origin $R$ for 4,096 Fibonacci directions.
+The dashed line marks the source-code reference at ε = 0.0375.
+The historical checkpoint training value remains unverified.
+
+Figure 5 shows opposing orthographic views of the GL96 neural surface.
+Unshaded face colors use the mean of the four sampled corner deviations
+with symmetric limits set by the largest absolute grid deviation. Blue
+means radially inside, white coincident and red radially outside the
+ellipsoid. Separately evaluated poles and the display seam contribute
+no additional quadrature weight.
