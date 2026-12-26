@@ -935,7 +935,7 @@ maximum component norms. Symmetric sphere centroids are dominated by
 small numerical noise, so no centroid order is inferred there.
 
 | Finer run | A | V | v | Centroid | C | Semi-axes |
-|---|---:|---:|---:|---:|---:|
+|---|---:|---:|---:|---:|---:|---:|
 | quadratic_101 | 2.013 | 2.009 | 1.995 | — | 2.009 | 2.010 |
 | tanh_101 | 1.214 | 1.893 | 2.775 | — | 1.891 | 1.891 |
 | checkpoint_101 | 1.310 | 1.945 | 2.814 | 2.198 | 2.021 | 2.012 |
