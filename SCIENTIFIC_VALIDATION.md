@@ -633,3 +633,466 @@ with symmetric limits set by the largest absolute grid deviation. Blue
 means radially inside, white coincident and red radially outside the
 ellipsoid. Separately evaluated poles and the display seam contribute
 no additional quadrature weight.
+
+## Phase II-B.2b — Independent Cartesian reconstruction
+
+### Reproduction
+
+The prepared Miniforge environment vesicle-geometry adds five distributions
+to the Phase I baseline. The separate requirements-geometry.txt pins
+SciPy 1.17.1, scikit-image 0.26.0, ImageIO 2.39.0, lazy-loader 0.6 and
+tifffile 2026.3.3. The baseline environment definition and inventory remain
+historical records. For a **new** environment only, from a Miniforge prompt
+with vesicle-baseline available, recreate the clone from the repository root.
+
+~~~powershell
+conda create -n vesicle-geometry --clone vesicle-baseline
+conda run -n vesicle-geometry python -m pip install --no-deps -r requirements-geometry.txt
+~~~
+
+For the prepared environment, run the following in PowerShell. No earlier
+ignored artifacts are required. Plotting reads the preceding command's output.
+
+~~~powershell
+$python = Join-Path $HOME "miniforge3\envs\vesicle-geometry\python.exe"
+$env:MPLCONFIGDIR = Join-Path $PWD "outputs\mpl"
+& $python -m pip check
+$pytestTemp = Join-Path $env:TEMP ("vesicle-pytest-" + [guid]::NewGuid().ToString())
+& $python -m pytest -q -s -x tests --durations=10 --basetemp "$pytestTemp" -p no:cacheprovider
+& $python -m analysis.mesh_geometry
+& $python -m analysis.mesh_diagnostics
+& $python -m analysis.mesh_figures
+~~~
+
+Only tests/test_mesh_geometry.py requires the optional extraction environment.
+In vesicle-baseline all 51 earlier tests pass with one module-level skip.
+The 401³ experiments run separately from pytest.
+
+### Independent sampling and extraction
+
+The existing loader verifies the CPU checkpoint hash and loads weights
+strictly. Evaluation uses the original network in CPU float64 inference
+mode. The primary grid includes both ends of [−1.5,1.5]³. Array indices
+(i,j,k) map to (x,y,z) = origin + (i hₓ,j hᵧ,k h_z), equivalent to ij
+indexing. Each spacing is the axis extent divided by its sample count
+minus one. Linear indices expand in batches of 65,536 points with z
+fastest. Network batches contain at most 16,384 points. Each grid must
+be finite with positive interior samples and strictly negative values
+on all six boundary planes.
+
+| Samples per axis | 51 | 101 | 201 | 401 |
+|---|---:|---:|---:|---:|
+| Spacing | 0.06 | 0.03 | 0.015 | 0.0075 |
+
+scikit-image marching_cubes uses level 0, method lewiner, step_size 1,
+allow_degenerate False, gradient_direction descent and physical spacing
+in array-axis order. The extractor internally converts field samples to
+float32. In 0.26.0 its degenerate-face removal also uses float32 vertex
+coordinates after spacing multiplication. We promote returned coordinates
+to float64 and add the grid origin. Double precision thereafter cannot
+recover lost extraction precision. No smoothing, vertex projection,
+decimation, remeshing, radial data or surface fit enters this reconstruction.
+
+A separate 101³ survey over [−2.7,2.7]³ (h=0.054) found one component.
+The largest absolute vertex coordinates were (0.94470, 1.17111, 0.92884).
+The survey boundary maximum was −0.99999998. Primary checkpoint boundary
+maxima were below −0.99997. No additional component was detected outside
+the primary box. Thin structures or components between grid samples or
+outside the survey can escape detection.
+
+### Topology, winding and raw geometry
+
+Validation checks finite vertices, integer indices in range, referenced
+vertices, distinct corners, nonzero cross products and unique sorted
+triangles. Sorted integer edge keys count actual undirected edges. Each
+must occur twice with opposite traversal. Sparse face adjacency across
+shared edges gives the component count. Around each vertex the opposite
+half-edge followed by the next corner defines a permutation of incident
+corners. With paired edges, one cycle per vertex verifies a single link
+rather than a pinched collection of fans. Disconnected meshes are reported
+and rejected before volume interpretation because phase nesting would
+need separate analysis. Self-intersections were **not independently tested**.
+Combinatorial checks cannot establish an intersection-free embedding.
+
+Every listed extraction had one face-connected component, consistent
+winding, zero boundary edges, zero nonmanifold edges or vertex links,
+zero degenerate triangles and zero duplicate faces. For these connected
+closed orientable triangulations χ = Nᵥ − Nₑ + N_f and g = (2−χ)/2.
+All yielded genus zero except the ring torus, which yielded genus one.
+
+The positive interior makes −∇φ point outward. With the right-handed
+Cartesian cross product, scikit-image's descent winding produced **negative**
+signed volumes. At every face centroid we compared the unit cross product
+with normalized −∇φ using the continuous analytical gradient or the
+original auto_diff, in chunks of 8,192. Every raw cosine was negative.
+After the winding checks, a single global reversal in a separate view
+negated all these normals and gave positive signed volumes on recomputation.
+The archives retain raw faces. No individual tetrahedron was made positive.
+
+Minimum corrected cosine and timings in seconds (sampling / extraction /
+measurement including topology, orientation and neural localization).
+The survey includes initial automatic differentiation startup.
+
+| Run | Vertices | Edges | Faces | χ | Raw signed V | Min cosine | Seconds |
+|---|---:|---:|---:|---:|---:|---:|---|
+| survey_101 | 6584 | 19746 | 13164 | 2 | -4.2499216 | 0.99274 | 0.153 / 0.032 / 0.678 |
+| scaled_81 | 8838 | 26508 | 17672 | 2 | -2.2225101 | 0.99950 | 0.067 / 0.015 / 0.031 |
+| translated_81 | 9934 | 29796 | 19864 | 2 | -2.3062656 | 0.95637 | 0.068 / 0.019 / 0.033 |
+| prolate_81 | 11982 | 35940 | 23960 | 2 | -3.4599038 | 0.99943 | 0.060 / 0.015 / 0.037 |
+| oblate_81 | 13726 | 41172 | 27448 | 2 | -4.2053596 | 0.99923 | 0.058 / 0.016 / 0.054 |
+| rotated_81 | 12642 | 37920 | 25280 | 2 | -3.5192063 | 0.99889 | 0.060 / 0.016 / 0.038 |
+| torus_81 | 9464 | 28392 | 18928 | 0 | -1.3048410 | 0.99634 | 0.058 / 0.023 / 0.035 |
+| quadratic_51 | 5262 | 15780 | 10520 | 2 | -4.1774380 | 0.99914 | 0.016 / 0.005 / 0.015 |
+| tanh_51 | 5262 | 15780 | 10520 | 2 | -4.1805094 | 0.99207 | 0.016 / 0.005 / 0.015 |
+| checkpoint_51 | 5332 | 15990 | 10660 | 2 | -4.2484141 | 0.98997 | 0.021 / 0.005 / 0.020 |
+| quadratic_101 | 21030 | 63084 | 42056 | 2 | -4.1859696 | 0.99978 | 0.119 / 0.029 / 0.071 |
+| tanh_101 | 21030 | 63084 | 42056 | 2 | -4.1865612 | 0.99904 | 0.100 / 0.031 / 0.066 |
+| checkpoint_101 | 21292 | 63870 | 42580 | 2 | -4.2549122 | 0.96312 | 0.131 / 0.027 / 0.075 |
+| quadratic_201 | 83790 | 251364 | 167576 | 2 | -4.1880826 | 0.99994 | 0.734 / 0.192 / 0.269 |
+| tanh_201 | 83790 | 251364 | 167576 | 2 | -4.1882326 | 0.99988 | 0.816 / 0.185 / 0.271 |
+| checkpoint_201 | 85116 | 255342 | 170228 | 2 | -4.2566192 | 0.93732 | 1.017 / 0.187 / 0.309 |
+| quadratic_401 | 335214 | 1005636 | 670424 | 2 | -4.1886136 | 0.99980 | 6.085 / 1.389 / 1.141 |
+| tanh_401 | 335214 | 1005636 | 670424 | 2 | -4.1886505 | 0.99980 | 6.353 / 1.325 / 1.097 |
+| checkpoint_401 | 340510 | 1021524 | 681016 | 2 | -4.2570484 | 0.60991 | 7.993 / 1.347 / 1.322 |
+
+At 401³ the smallest checkpoint cosine was 0.60991. Its triangle area
+was 1.42e−14 versus a median of 1.95e−5. Only 23 of 681,016 faces had
+cosine below 0.99 and the median cosine was 0.99999823. Very short edges
+are sensitive to coordinate rounding. The local outlier was retained.
+
+### Signed polyhedral integration
+
+For a face with vertices a,b,c relative to a common reference q, half the
+parallelogram area gives the triangle area ‖(b−a)×(c−a)‖/2. The oriented
+tetrahedron with fourth vertex at the relative origin has signed volume
+$t=a\cdot(b\times c)/6$. Let $s=a+b+c$. Uniform tetrahedral barycentric
+coordinates have means 1/4, diagonal second moments 1/10 and cross moments
+1/20, obtained by integrating linear and quadratic monomials on the unit
+simplex. Expanding the barycentric position and its outer product yields
+
+$$
+V=\sum t,\quad m=\frac{1}{4V}\sum t s,\quad
+\mathbf c=q+m,\quad
+C=\frac{1}{20V}\sum t(ss^T+aa^T+bb^T+cc^T)-mm^T.
+$$
+
+Signed contributions cancel outside the solid even when q lies outside.
+Changing q from zero to (2,−2,1.8) across all extracted meshes changed
+volume by at most 2.25e−13, centroid components by 2.72e−14 and covariance
+entries by 7.52e−14. The maximum difference from mesh_surface_area was
+3.56e−15. This checks accumulation and indexing with the same triangles.
+
+The centered symmetric covariance gives descending eigenvalues λ and
+equivalent lengths √(5λ). Eigenvectors use the II-B.2a sign convention.
+Area and C have units L², V has L³, centroid and equivalent lengths have L.
+R_V = (3V/(4π))^(1/3) and R_A = √(A/(4π)) have L. The dimensionless
+v = 6√π V/A^(3/2) is never clipped. All meshes passed
+1 − 36πV²/A³ ≥ −1e−12 (roundoff allowance).
+
+### Exact integration versus extraction benchmarks
+
+The first tests bypass the grid. A coordinate simplex has area (3+√3)/2,
+volume 1/6, centroid (1,1,1)/4 and covariance (4I−11ᵀ)/80. A box of
+side lengths d has volume Πdᵢ, twice the sum of pairwise products for area
+and rotated covariance Q diag(dᵢ²/12) Qᵀ. Tests include a centered unit
+cube and a rotated (3,1.5,0.75) cuboid centered at (2,−0.8,0.6).
+Maximum absolute errors over q = 0 and (4,−2,3) are below the 2e−13
+budget for float64 signed cancellation at these scales.
+
+| Exact mesh | A | V | Centroid component | C entry |
+|---|---:|---:|---:|---:|
+| Tetrahedron | 0 | 2.78e−17 | 1.33e−15 | 5.51e−15 |
+| Cube | 0 | 0 | 4.44e−16 | 6.51e−15 |
+| Cuboid | 0 | 8.88e−16 | 4.44e−16 | 1.62e−15 |
+
+Separate tests exercise global reversal, inconsistent winding, open,
+missing, duplicated, degenerate and nonmanifold faces, pinched links,
+invalid indices, disconnected solids and nonfinite coordinates or fields.
+
+Continuous references use the sphere and spheroid formulas above. The
+scaled sphere has radius 0.81. The translated sphere has radius 0.82
+and center (0.18,−0.13,0.073) on an 81×85×89 grid with unequal spacings
+(3/80,3/84,3/88). Other single-resolution runs use 81³ (h=0.0375).
+The prolate, oblate and rotated triaxial semi-axes are (1.23,0.82,0.82),
+(1.15,1.15,0.76) and (1.27,0.96,0.69). For triaxial a>b>c use
+θ = acos(c/a), m = (1−c²/b²)/sin²θ and incomplete elliptic integrals
+A = 2π[c² + ab(E(θ,m)sin²θ + F(θ,m)cos²θ)/sin θ].
+All ellipsoid volumes are 4πabc/3 with covariance as in II-B.2a.
+
+For the ring torus R=0.83 and r=0.283, A=4π²Rr and V=2π²Rr².
+Integrating the generating disk with cylindrical weight R+u yields
+Cₓₓ=Cᵧᵧ=R²/2+3r²/8 and C_zz=r²/4. Its hole excludes the origin.
+This benchmark directly tests support for non-star-shaped geometry.
+
+### Cartesian measurements
+
+The following are measurements of the extracted triangles. Offset is
+the norm of the volume centroid. Semi-axes summarize normalized second
+moments, including for the torus. They do not define the extracted surface.
+
+| Run | A | V | v | Offset | Semi-axes |
+|---|---:|---:|---:|---:|---|
+| survey_101 | 12.831442357 | 4.249921607 | 0.983317775 | 3.10e-4 | 1.1793021, 0.9517399, 0.9045776 |
+| scaled_81 | 8.237420412 | 2.222510110 | 0.999730829 | 4.40e-9 | 0.8095650, 0.8095650, 0.8095650 |
+| translated_81 | 8.442920936 | 2.306265648 | 0.999761557 | 2.34e-1 | 0.8196099, 0.8196096, 0.8196086 |
+| prolate_81 | 11.367835082 | 3.459903847 | 0.960005165 | 5.16e-9 | 1.2294767, 0.8196484, 0.8196484 |
+| oblate_81 | 13.011907328 | 4.205359565 | 0.952835389 | 2.30e-9 | 1.1495602, 1.1495602, 0.7597158 |
+| rotated_81 | 11.756400591 | 3.519206255 | 0.928451760 | 8.72e-7 | 1.2694100, 0.9595300, 0.6897564 |
+| torus_81 | 9.253918595 | 1.304840992 | 0.492941368 | 3.43e-9 | 1.3679285, 1.3677279, 0.3154564 |
+| quadratic_51 | 12.547429735 | 4.177437957 | 0.999548880 | 2.03e-8 | 0.9990959, 0.9990959, 0.9990959 |
+| tanh_51 | 12.559216268 | 4.180509355 | 0.998875999 | 9.02e-10 | 0.9993433, 0.9993412, 0.9993412 |
+| checkpoint_51 | 12.830960718 | 4.248414150 | 0.983024338 | 2.77e-4 | 1.1790708, 0.9516498, 0.9045223 |
+| quadratic_101 | 12.561676524 | 4.185969578 | 0.999886825 | 4.06e-11 | 0.9997755, 0.9997755, 0.9997755 |
+| tanh_101 | 12.563287607 | 4.186561249 | 0.999835800 | 3.30e-9 | 0.9998230, 0.9998224, 0.9998224 |
+| checkpoint_101 | 12.835694628 | 4.254912212 | 0.983983297 | 3.00e-4 | 1.1797903, 0.9521013, 0.9049233 |
+| quadratic_201 | 12.565191648 | 4.188082576 | 0.999971787 | 1.98e-9 | 0.9999437, 0.9999437, 0.9999437 |
+| tanh_201 | 12.565514456 | 4.188232562 | 0.999969064 | 3.16e-10 | 0.9999557, 0.9999556, 0.9999556 |
+| checkpoint_201 | 12.838010860 | 4.256619227 | 0.984111668 | 2.97e-4 | 1.1799677, 0.9522226, 0.9050362 |
+| quadratic_401 | 12.566076293 | 4.188613601 | 0.999992970 | 2.02e-9 | 0.9999859, 0.9999859, 0.9999859 |
+| tanh_401 | 12.566151198 | 4.188650524 | 0.999992844 | 6.65e-10 | 0.9999889, 0.9999889, 0.9999889 |
+| checkpoint_401 | 12.838668613 | 4.257048381 | 0.984135253 | 2.97e-4 | 1.1800126, 0.9522534, 0.9050640 |
+
+### Analytical errors and independent checkpoint comparison
+
+All Cartesian records are written before freshly computing the GL96
+reference. Both methods evaluate the same checkpoint. GL96 uses continuous
+radial roots and angular quadrature, so its differences are numerical
+discrepancies. Other rows compare with known continuous analytical values.
+A, V and v columns show absolute / absolute relative difference. The
+last columns show maximum absolute component differences. JSON stores
+componentwise values, with relative entries null for reference magnitudes
+≤ √(float64 epsilon).
+
+| Run | A | V | v | Centroid | C | Semi-axes |
+|---|---|---|---|---:|---:|---:|
+| scaled_81 | 7.38e-3 / 8.95e-4 | 3.58e-3 / 1.61e-3 | 2.69e-4 / 2.69e-4 | 2.58e-9 | 1.41e-4 | 4.35e-4 |
+| translated_81 | 6.71e-3 / 7.94e-4 | 3.30e-3 / 1.43e-3 | 2.38e-4 / 2.38e-4 | 1.23e-6 | 1.28e-4 | 3.91e-4 |
+| prolate_81 | 7.97e-3 / 7.01e-4 | 4.44e-3 / 1.28e-3 | 2.22e-4 / 2.32e-4 | 5.07e-9 | 2.57e-4 | 5.23e-4 |
+| oblate_81 | 8.03e-3 / 6.16e-4 | 4.79e-3 / 1.14e-3 | 2.04e-4 / 2.14e-4 | 1.71e-9 | 2.02e-4 | 4.40e-4 |
+| rotated_81 | 8.27e-3 / 7.03e-4 | 4.61e-3 / 1.31e-3 | 2.34e-4 / 2.52e-4 | 6.67e-7 | 2.40e-4 | 5.90e-4 |
+| torus_81 | 1.92e-2 / 2.07e-3 | 7.30e-3 / 5.56e-3 | 1.22e-3 / 2.47e-3 | 2.49e-9 | 2.93e-4 | 9.47e-4 |
+| quadratic_51 | 1.89e-2 / 1.51e-3 | 1.14e-2 / 2.71e-3 | 4.51e-4 / 4.51e-4 | 1.21e-8 | 3.61e-4 | 9.04e-4 |
+| tanh_51 | 7.15e-3 / 5.69e-4 | 8.28e-3 / 1.98e-3 | 1.12e-3 / 1.12e-3 | 6.12e-10 | 2.63e-4 | 6.59e-4 |
+| checkpoint_51 | 7.93e-3 / 6.18e-4 | 8.78e-3 / 2.06e-3 | 1.12e-3 / 1.14e-3 | 2.15e-5 | 4.50e-4 | 9.57e-4 |
+| quadratic_101 | 4.69e-3 / 3.74e-4 | 2.82e-3 / 6.73e-4 | 1.13e-4 / 1.13e-4 | 2.90e-11 | 8.98e-5 | 2.25e-4 |
+| tanh_101 | 3.08e-3 / 2.45e-4 | 2.23e-3 / 5.32e-4 | 1.64e-4 / 1.64e-4 | 1.93e-9 | 7.10e-5 | 1.78e-4 |
+| checkpoint_101 | 3.20e-3 / 2.49e-4 | 2.28e-3 / 5.35e-4 | 1.59e-4 / 1.62e-4 | 4.69e-6 | 1.11e-4 | 2.37e-4 |
+| quadratic_201 | 1.18e-3 / 9.38e-5 | 7.08e-4 / 1.69e-4 | 2.82e-5 / 2.82e-5 | 1.20e-9 | 2.25e-5 | 5.63e-5 |
+| tanh_201 | 8.56e-4 / 6.81e-5 | 5.58e-4 / 1.33e-4 | 3.09e-5 / 3.09e-5 | 2.29e-10 | 1.78e-5 | 4.44e-5 |
+| checkpoint_201 | 8.84e-4 / 6.88e-5 | 5.72e-4 / 1.34e-4 | 3.06e-5 / 3.11e-5 | 3.18e-7 | 2.78e-5 | 5.99e-5 |
+| quadratic_401 | 2.94e-4 / 2.34e-5 | 1.77e-4 / 4.22e-5 | 7.03e-6 / 7.03e-6 | 1.18e-9 | 5.62e-6 | 1.41e-5 |
+| tanh_401 | 2.19e-4 / 1.75e-5 | 1.40e-4 / 3.33e-5 | 7.16e-6 / 7.16e-6 | 4.03e-10 | 4.45e-6 | 1.11e-5 |
+| checkpoint_401 | 2.26e-4 / 1.76e-5 | 1.43e-4 / 3.36e-5 | 7.03e-6 / 7.14e-6 | 6.15e-8 | 6.94e-6 | 1.50e-5 |
+
+At 81³ the tests budget relative discretization errors of 0.003 on
+quadrics and the profile sphere and 0.009 on the tighter-curvature torus,
+with a 0.0004 absolute floor on centroid and covariance entries. These
+budgets allow grid-edge and facet errors on the scale of squared spacing
+relative to local curvature radii. They are empirical checks for the
+specified grids, not precision guarantees.
+
+Principal-axis line angles use atan2 of cross-product magnitude and
+absolute dot product. For unit vectors a and b the relative vector distance
+is min(‖a−b‖, ‖a+b‖), including √2 for perpendicular axes. No preferred
+direction is inferred in a repeated eigenspace.
+
+| Run | Centroid | Line differences (degrees) | Relative vector differences |
+|---|---|---|---|
+| checkpoint_51 | 2.31e-4, -1.51e-4, -1.58e-5 | 1.45e-2, 6.88e-2, 6.75e-2 | 2.52e-4, 1.20e-3, 1.18e-3 |
+| checkpoint_101 | 2.55e-4, -1.58e-4, -1.05e-5 | 1.85e-3, 1.06e-2, 1.04e-2 | 3.24e-5, 1.85e-4, 1.82e-4 |
+| checkpoint_201 | 2.53e-4, -1.55e-4, -1.49e-5 | 2.68e-4, 6.19e-4, 5.85e-4 | 4.68e-6, 1.08e-5, 1.02e-5 |
+| checkpoint_401 | 2.53e-4, -1.55e-4, -1.52e-5 | 7.01e-5, 2.32e-4, 2.25e-4 | 1.22e-6, 4.04e-6, 3.92e-6 |
+
+Finest Cartesian checkpoint results include R_V=1.005402573,
+R_A=1.010776328 and isoperimetric gap 0.031477805.
+
+$$
+C=\begin{pmatrix}
+0.178161340&0.020405714&0.009695528\\
+0.020405714&0.273979526&0.004171296\\
+0.009695528&0.004171296&0.171530574
+\end{pmatrix}.
+$$
+
+| Eigenvalue | Direction | Acute angles to x,y,z (degrees) |
+|---:|---|---|
+| 0.278485966 | (0.204248, 0.977280, 0.056629) | 78.2145, 12.2369, 86.7536 |
+| 0.181357294 | (0.738109, −0.191745, 0.646861) | 42.4295, 78.9453, 49.6946 |
+| 0.163828180 | (−0.643023, 0.090322, 0.760502) | 49.9824, 84.8179, 40.4915 |
+
+### Grid sensitivity and field representation
+
+For the unit sphere let ρ be distance from the origin. Compare 1−ρ² with
+tanh((1−ρ)/(√2 ε)), ε=0.0375 as a controlled parameter. Both vanish
+at ρ=1. The edge interpolation fraction φ₀/(φ₀−φ₁) changes under nonlinear
+profile transformations even with identical signs. Both produced the same
+vertex and face counts at each resolution. The tanh field gave smaller
+area and volume errors here but larger reduced-volume errors. The latter
+depends on cancellation of area and volume biases.
+
+Observed p = log₂(E_h/E_{h/2}) uses absolute errors or discrepancies and
+maximum component norms. Symmetric sphere centroids are dominated by
+small numerical noise, so no centroid order is inferred there.
+
+| Finer run | A | V | v | Centroid | C | Semi-axes |
+|---|---:|---:|---:|---:|---:|
+| quadratic_101 | 2.013 | 2.009 | 1.995 | — | 2.009 | 2.010 |
+| tanh_101 | 1.214 | 1.893 | 2.775 | — | 1.891 | 1.891 |
+| checkpoint_101 | 1.310 | 1.945 | 2.814 | 2.198 | 2.021 | 2.012 |
+| quadratic_201 | 1.993 | 1.995 | 2.004 | — | 1.995 | 1.995 |
+| tanh_201 | 1.848 | 1.999 | 2.408 | — | 1.999 | 2.000 |
+| checkpoint_201 | 1.856 | 1.994 | 2.377 | 3.883 | 1.995 | 1.987 |
+| quadratic_401 | 2.002 | 2.002 | 2.005 | — | 2.002 | 2.003 |
+| tanh_401 | 1.964 | 1.997 | 2.112 | — | 1.997 | 1.997 |
+| checkpoint_401 | 1.967 | 2.001 | 2.123 | 2.370 | 2.001 | 2.002 |
+
+Near-second-order finest-step behavior is empirical. Neither the
+coarser steps nor the centroid orders support a universal error law.
+
+### Localization at unchanged neural mesh vertices
+
+Evaluate the original float64 field and gradient at each extracted vertex.
+The signed first-order correction **along increasing phase** is
+−φ/‖∇φ‖. Along the outward normal the sign reverses. The residual is
+dimensionless and the displacement is a length. No correction is applied.
+The minimum gradient norm at 401³ was 18.62945, comfortably above the
+1e−8 reliability guard. These are unweighted vertex statistics, not area
+averages or exact closest-point distances.
+
+Each list reports mean absolute, RMS, maximum absolute, then absolute
+percentiles 50, 90, 95 and 99.
+
+| Run | Phase residual | Normal displacement |
+|---|---|---|
+| survey_101 | 9.25e-3, 1.18e-2, 3.05e-2, 7.15e-3, 2.10e-2, 2.45e-2, 2.87e-2 | 4.90e-4, 6.26e-4, 1.61e-3, 3.79e-4, 1.11e-3, 1.30e-3, 1.52e-3 |
+| checkpoint_51 | 1.23e-2, 1.59e-2, 4.09e-2, 9.36e-3, 2.82e-2, 3.30e-2, 3.83e-2 | 6.54e-4, 8.41e-4, 2.18e-3, 4.96e-4, 1.49e-3, 1.75e-3, 2.02e-3 |
+| checkpoint_101 | 1.87e-3, 2.28e-3, 5.87e-3, 1.68e-3, 3.85e-3, 4.49e-3, 5.29e-3 | 9.89e-5, 1.21e-4, 3.11e-4, 8.92e-5, 2.04e-4, 2.38e-4, 2.80e-4 |
+| checkpoint_201 | 3.03e-4, 3.53e-4, 8.12e-4, 3.06e-4, 5.40e-4, 5.98e-4, 6.87e-4 | 1.61e-5, 1.87e-5, 4.29e-5, 1.62e-5, 2.86e-5, 3.17e-5, 3.64e-5 |
+| checkpoint_401 | 5.69e-5, 6.67e-5, 1.95e-4, 5.78e-5, 1.01e-4, 1.16e-4, 1.44e-4 | 3.01e-6, 3.54e-6, 1.04e-5, 3.06e-6, 5.33e-6, 6.16e-6, 7.61e-6 |
+
+### Mesh quality and local angular sensitivity
+
+The supplementary diagnostics read the archived 401³ extraction without
+changing its vertices, faces or integration results. The distributions use
+one observation per triangle or unique undirected edge. For triangle area
+$A_i$ and longest edge $l_i$, aspect ratio $AR_i=l_i^2/(2A_i)$ equals
+the longest edge divided by its corresponding altitude.
+
+| Quantity | Minimum | Median | P95 | P99 | Maximum |
+|---|---:|---:|---:|---:|---:|
+| Area (L²) | 1.421085e−14 | 1.947236e−5 | 3.543096e−5 | 3.945020e−5 | 4.776808e−5 |
+| Edge length (L) | 1.192093e−7 | 0.00771372 | 0.01097059 | 0.01176346 | 0.01298493 |
+| Aspect ratio | 1.15716 | 2.11945 | 16.49423 | 77.59990 | 90753.47 |
+
+For the outward unit face normal u and continuous outward unit normal
+v at that triangle's centroid, use atan2(‖u×v‖, u·v). This retains small
+angles and avoids inverse-cosine domain errors. The maximum discrepancy
+was 52.41716°, the median 0.107783° and the area-weighted RMS
+√(Σ Aᵢ θᵢ² / Σ Aᵢ) was 0.110178°.
+
+| Selection | Faces out of 681,016 | Fraction of total area |
+|---|---:|---:|
+| AR > 100 | 5,341 | 8.113690e−5 |
+| Normal cosine < 0.99 | 23 | 1.383848e−9 |
+
+Small contributions to area and signed volume can coexist with sensitive
+local normals. On a very thin triangle, edge perturbations can rotate
+the normalized cross product substantially. Curvature estimators that
+differentiate normals across short distances or divide by small local
+areas can amplify these effects. Global integral agreement alone cannot
+validate direct discrete curvature estimates on the unsmoothed mesh.
+
+### Worst-face precision experiment
+
+Scanning all faces selected zero-based face 532835. Its vertex IDs in
+outward order are 266875, 266874, 266876. All three vertices lie near
+the zero-based grid node (273,294,132) at (0.5475,0.705,−0.51).
+Re-evaluating the original field there gave φ₀ = −1.17228758223e−6.
+Of its six axial neighbours, these three bracket zero. The edge fraction
+from the shared node is t = φ₀/(φ₀−φ₁).
+
+| Edge | Other node | Physical endpoint | Float64 φ₁ | t |
+|---|---|---|---:|---:|
+| −y | (273,293,132) | (0.5475,0.6975,−0.51) | 0.061298716073 | 1.91238127e−5 |
+| −x | (272,294,132) | (0.54,0.705,−0.51) | 0.085894647651 | 1.36477838e−5 |
+| +z | (273,294,133) | (0.5475,0.705,−0.5025) | 0.093294916642 | 1.25652382e−5 |
+
+First interpolate the grid indices in float64, multiply by h = 0.0075
+and translate by the origin (−1.5,−1.5,−1.5). In a separate calculation
+round the interpolated indices to float32, multiply by h in float64,
+round those scaled coordinates to float32, then promote and translate
+in float64. Match the three points to outward archive order by permutation.
+Recompute the continuous field normal at each triangle's own centroid.
+
+| Edge | Float64 physical intersection | Rounded emulation and archive |
+|---|---|---|
+| −y | (0.547500000000, 0.704999856571, −0.510000000000) | (0.547499895096, 0.704999685287, −0.509999990463) |
+| −x | (0.547499897642, 0.705000000000, −0.510000000000) | (0.547499895096, 0.704999923706, −0.509999990463) |
+| +z | (0.547500000000, 0.705000000000, −0.509999905761) | (0.547499895096, 0.704999923706, −0.509999871254) |
+
+| Triangle | Area | Normal cosine | Angle | Max coordinate difference from archive |
+|---|---:|---:|---:|---:|
+| Archived | 1.42108547e−14 | 0.609907824 | 52.417162° | 0 |
+| Float64 linear interpolation | 1.10824495e−14 | 0.999999920 | 0.022855° | 1.71284e−7 |
+| Rounding emulation | 1.42108547e−14 | 0.609907824 | 52.417162° | 0 |
+
+In particular, the −x intersection index 272.9999863522 rounds to 273,
+leaving all three x coordinates identical. Inspection of scikit-image
+0.26.0's _marching_cubes_lewiner.py confirms the float32 field conversion,
+axis reversal, spacing multiplication and float32 cast before degenerate
+face removal. The installed interpolation kernel is compiled. The experiment
+emulates grid-index rounding from independently evaluated float64 endpoint
+values without asserting the kernel's exact instruction sequence. Coordinate
+rounding suffices to reproduce this face. The other 22 outliers have not
+been individually attributed. All calculations use temporary coordinates.
+
+### Supplementary Cartesian convergence diagnostic
+
+Assuming a leading error proportional to h², use (4Q₄₀₁−Q₂₀₁)/3 for
+each scalar separately, including reduced volume. The orders below use
+only Cartesian data, p = log₂(|Q_h−Q_{h/2}| / |Q_{h/2}−Q_{h/4}|),
+for the triples 51/101/201 and 101/201/401. This differs from the earlier
+two-grid orders computed against GL96. Differences below are absolute
+and relative to the same numerical GL96 reference.
+
+| Q | Cartesian orders | Raw 401³ | Richardson | Raw abs / rel | Richardson abs / rel |
+|---|---|---:|---:|---|---|
+| A | 1.0313, 1.8162 | 12.838668612759 | 12.838887863681 | 2.261e−4 / 1.761e−5 | 6.825e−6 / 5.316e−7 |
+| V | 1.9285, 1.9919 | 4.257048380735 | 4.257191431969 | 1.429e−4 / 3.356e−5 | 1.969e−7 / 4.625e−8 |
+| v | 2.9011, 2.4444 | 0.984135252628 | 0.984143114141 | 7.030e−6 / 7.143e−6 | 8.315e−7 / 8.449e−7 |
+
+The second-order assumption is best supported for volume. All three
+extrapolations are closer to GL96 here, but they remain empirical estimates.
+The measured results and acceptance thresholds are unchanged.
+
+### Outputs, resources and interpretation
+
+Before the 401³ experiment, 14.6 GiB of 31.4 GiB RAM were available.
+64,481,201 samples require about 492 MiB for the scalar float64 field
+plus 246 MiB for its float32 extraction copy. Sequential grids and sparse
+graphs limited measured peak process working set to about 1,115 MiB.
+The numerical run including GL96 took 38.49 s on Windows with one PyTorch
+CPU thread. Figure export is separate.
+
+Under outputs/mesh_geometry, cartesian.json precedes the comparison,
+comparison.json contains GL96, discrepancies and orders, and each NPZ
+records physical vertices and original face indices. The separate
+diagnostics.json contains quality, precision stages and extrapolations.
+Neural archives
+also contain signed residuals and estimated displacements. Figures
+01 and 05 use the complete 101³ extraction. Figure 02 is an orthographic
+upper patch of the 201³ mesh with face mean z. Figures 03 and 04 compare
+refinement. Figure 06 compares the parametric torus and 81³ extraction.
+The 3D views use orthographic projection with equal physical scales.
+Display winding follows the verified reversed flag for each archive.
+Shading in 01 and 06 illustrates shape. Both torus panels use the same
+light and color mapping. Figure 05, **Face-averaged phase-field residuals
+at mesh vertices**, uses unshaded signed face averages of the vertex
+residuals. PNG and PDF exports use 300 dpi
+for raster layers. No visualization mesh substitutes for any measurement.
+
+Agreement checks the sampled zero-level geometry. Representation of the
+trained field, discretization of that field, radial quadrature sensitivity
+and physical model accuracy are distinct questions. No diffuse-interface
+functionals were evaluated, and no conclusions about physical equilibrium,
+training convergence or historical constraints follow from these comparisons.
