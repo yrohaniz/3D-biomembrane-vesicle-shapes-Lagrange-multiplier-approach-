@@ -1182,7 +1182,7 @@ up to roundoff. Multiplication by the maximum tanh slope 18.86 motivates
 1e−11 phase and 2e−11 paired error, with 6e−13 for normal components
 compared with the radius vector. Fits allow 2e−8 relative width error
 on the scale of the bounded optimizer's square-root machine precision.
-Since $|\partial T_e/\partial\log e|=|z|\operatorname{sech}^2 z<0.45$
+Since $|\partial T_e/\partial\log e|=|z|\mathrm{sech}^2 z<0.45$
 for $z=s/(\sqrt{2}e)$, 1e−8 absolute fitted phase error covers that budget.
 
 The distortion $-\tanh(z+0.05z^3)$ at source width keeps the derivative
@@ -1412,7 +1412,7 @@ of the same CPU float64 parameters with strict keys and frozen weights.
 It calls hidden0, hidden1 and out[0] in order. The original forward path
 remains the phase reference. Over 1,970,176 samples the maximum
 $|\tanh F-\phi|$ was 1.11e−16. On 854,269 nodes with $|\phi|\le0.95$,
-the largest difference from $\operatorname{arctanh}\phi$ was 6.66e−16.
+the largest difference from $\mathrm{arctanh}\phi$ was 6.66e−16.
 The inverse derivative $1/(1-\phi^2)$ is at most 10.26 there and diverges
 toward saturation. The forward budget of 5e−14 follows the earlier
 float64 network comparison. Allowing for this inverse amplification
@@ -1478,11 +1478,11 @@ f(s)=-as+\tfrac12bs^2+O(s^3).
 $$
 
 Write f as its odd part v plus its even part w. The even phase equals
-$[\tanh(v+w)-\tanh(v-w)]/2=w\operatorname{sech}^2(v)+O(w^3)$.
+$[\tanh(v+w)-\tanh(v-w)]/2=w\mathrm{sech}^2(v)+O(w^3)$.
 Using $v=-as+O(s^3)$ and $w=bs^2/2+O(s^4)$ gives the prediction
 
 $$
-\widehat E(s)=\tfrac12bs^2\operatorname{sech}^2(as).
+\widehat E(s)=\tfrac12bs^2\mathrm{sech}^2(as).
 $$
 
 This retains the slope-dependent tanh response and neglects higher
@@ -1518,9 +1518,9 @@ are poorly predicted. The independent inverse-tanh check on the prior
 
 ### Peak position and resolution
 
-For nonzero b, maximize $u^2\operatorname{sech}^2u$ on the positive
+For nonzero b, maximize $u^2\mathrm{sech}^2u$ on the positive
 half-line with $u=as$. Its derivative is
-$2u\operatorname{sech}^2u(1-u\tanh u)$. Since $u\tanh u$ increases
+$2u\mathrm{sech}^2u(1-u\tanh u)$. Since $u\tanh u$ increases
 from zero without bound, there is one positive maximum. Solving by
 bracketing on [0,2] gives
 
