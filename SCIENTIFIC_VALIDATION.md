@@ -1525,9 +1525,7 @@ from zero without bound, there is one positive maximum. Solving by
 bracketing on [0,2] gives
 
 $$
-u_*=1.19967864026,\qquad
-s_*=u_*/g=\sqrt{2}u_*\epsilon_{\rm slope}
-=1.696601804\,\epsilon_{\rm slope}.
+u_{\ast}=1.19967864026,\qquad s_{\ast}=\frac{u_{\ast}}{g}=\sqrt{2}u_{\ast}\epsilon_{\mathrm{slope}}=1.696601804\,\epsilon_{\mathrm{slope}}.
 $$
 
 The two peaks are at opposite signed distances. Report the magnitude
