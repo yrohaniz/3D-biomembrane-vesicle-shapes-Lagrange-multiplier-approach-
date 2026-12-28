@@ -1096,3 +1096,560 @@ trained field, discretization of that field, radial quadrature sensitivity
 and physical model accuracy are distinct questions. No diffuse-interface
 functionals were evaluated, and no conclusions about physical equilibrium,
 training convergence or historical constraints follow from these comparisons.
+
+## Phase II-B.3a — Normal profiles of the original CPU checkpoint
+
+### Reconstruction and sign
+
+Starting at 59bca3a on feature/normal-profile-validation, regenerate the
+4,096 Fibonacci rays with the II-B.1 hash-checked CPU float64 loader and
+II-B.2a sampler. The positive origin, negative cube endpoints, 512 radial
+intervals, single crossing per ray, bracket tolerance 1e−12 and phase
+residual guard 1e−9 are unchanged. At the recovered point $x_i=r_i d_i$,
+take the original solver's gradient. For $g_i=\|\nabla\phi(x_i)\|$ use
+
+$$
+n_i=-\nabla\phi(x_i)/g_i,\qquad p_i(s)=\phi(x_i+s n_i),\qquad
+p_i'(0)=\nabla\phi(x_i)\cdot n_i=-g_i .
+$$
+
+Positive phase is interior. Positive s points outwards along the fixed
+normal at the root. The radial direction only locates the root. Check
+finite positive gradient norms, unit normals within 1e−13, positive
+projection on the ray and positive then negative phase immediately
+across the center. Check every coordinate against the solver cube
+[−2.7,2.7]³ and recheck the central residual.
+
+All 4,096 rays passed. Maximum absolute root residual was 4.444e−12,
+maximum unit norm error 2.22e−16 and minimum projection 0.9511522.
+Gradient norms ranged from 18.63360 to 19.05789 in inverse solver length.
+The largest absolute sampled coordinate was 1.397876.
+
+Use $\epsilon_0=0.0375$ from the source. The historical training epsilon
+remains unverified. The interval $[-6,6]\epsilon_0$ spans [−0.225,0.225].
+Batch 32 lines at once (15,392 points), with 2,048 roots per gradient
+batch. On the finest grid use $s_j=(j-240)6\epsilon_0/240$ for
+$j=0,\ldots,480$. Taking every second or fourth sample gives the exact
+nested grids of 241 (primary) and 121 points. Spacings in units of
+$\epsilon_0$ are 0.025, 0.05 and 0.1. Each grid includes both endpoints
+and zero. All comparisons reuse the same neural evaluations at common nodes.
+
+### Widths and discrepancies
+
+The unit-amplitude template $T_e(s)=-\tanh(s/(\sqrt{2}e))$ has derivative
+$-1/(\sqrt{2}e)$ at zero. Matching that derivative gives
+$\epsilon_{\rm slope}=1/(\sqrt{2}g_i)$. The full profile instead gives
+
+$$
+D_{ij}(e)=p_i(s_j)-T_e(s_j),\qquad
+\epsilon_{\rm fit}=\arg\min_e\,M^{-1}\sum_{j=1}^M D_{ij}(e)^2 .
+$$
+
+The center stays at the radial root, with no offset, amplitude adjustment
+or interpolation. SciPy minimize_scalar with method bounded uses
+[0.1,10] times the reference and xatol 1e−12 in solver length units.
+Check both endpoints explicitly and flag distances within
+$x_{\rm atol}+4\sqrt{u}\,e$ of either bound, with u the float64 machine
+epsilon. Failed fits stop the run with row indices. The absolute tolerance
+alone does not specify attainable precision because the bounded method
+also has a relative stopping scale.
+
+For each row report maximum absolute and RMS (square root of the equally
+weighted mean square) of D at the source and fitted widths. The relative
+width gap is $|\epsilon_{\rm fit}-\epsilon_{\rm slope}|/\epsilon_{\rm slope}$.
+The odd discrepancy is $\max_j|p_i(s_j)+p_i(-s_j)|$. Count every strictly
+positive forward phase increment, reporting the largest and total positive
+increments, both zero when none occur. Interior and exterior saturation
+residuals are absolute differences from +1 and −1 respectively. Finite
+endpoint discrepancies use $T_{\epsilon_0}(\mp6\epsilon_0)=\pm0.9995871147$.
+Even an exact reference has a saturation residual of 0.0004128853.
+
+### Manufactured validation
+
+The tests in tests/test_normal_profiles.py compare an axis-aligned plane
+and a plane through (0.3,−0.6,0.15) with normal (−2,1,2)/3 against the
+analytic 1D profile. Widths 0.018, 0.0375 and 0.085 exercise all three
+resolutions on the oblique plane. A unit sphere centered at
+(0.21,−0.08,0.07) uses signed distance $\|x-c\|-1$ and 67 reconstructed
+rays across three batches. Its outward normal is $x-c$ at the true root
+and its signed distance along that normal is s over the entire window.
+
+The oblique plane allows 2e−14 absolute phase error and 3e−14 odd error
+for coordinate subtraction, dot products, inverse width scaling and paired
+evaluation in float64. Normal components allow 1e−14 and slope widths
+1e−15 absolute. The sphere midpoint error is at most half a 1e−12 bracket
+up to roundoff. Multiplication by the maximum tanh slope 18.86 motivates
+1e−11 phase and 2e−11 paired error, with 6e−13 for normal components
+compared with the radius vector. Fits allow 2e−8 relative width error
+on the scale of the bounded optimizer's square-root machine precision.
+Since $|\partial T_e/\partial\log e|=|z|\operatorname{sech}^2 z<0.45$
+for $z=s/(\sqrt{2}e)$, 1e−8 absolute fitted phase error covers that budget.
+
+The distortion $-\tanh(z+0.05z^3)$ at source width keeps the derivative
+at zero but produces a narrower optimum with nonzero RMS. At an interior
+minimum the residual has zero mean product with the log-width derivative.
+The test allows 2e−9 for this product, consistent with the width budget
+times the sampled mean squared derivative (below 0.1). Adding
+$0.04T^2(1-T^2)$ to T gives an even perturbation orthogonal to every
+odd template on the symmetric grid. It doubles in the odd sum and leaves
+the best width unchanged. Direct unit-scale discrepancy identities allow
+1e−15 absolute for a few float64 operations. A separate row with two
+known rises checks their count, maximum 0.25 and sum 0.375. Additional
+checks exercise invalid lines, failed fits, a constrained optimum and
+signed extremum coordinates. These numerical budgets apply to analytical
+benchmarks only.
+
+### Checkpoint results at 241 samples
+
+All statistics are **direction-weighted** with one equal weight per
+Fibonacci ray. SD is the population standard deviation. The RMS rows
+summarize individual profile RMS values. Widths are in solver length
+units. Other entries are dimensionless. The gap is displayed in percent.
+
+| Quantity | Mean | SD | Min | Median | P95 | P99 | Max |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Source max | .00235047 | .00101602 | .00065163 | .00215547 | .00431657 | .00527043 | .00607389 |
+| Source RMS | .00110918 | .00044741 | .00041666 | .00101297 | .00194429 | .00249080 | .00330012 |
+| Fitted max | .00138205 | .00050363 | .00059739 | .00126277 | .00229043 | .00333801 | .00411589 |
+| Fitted RMS | .00073354 | .00023280 | .00038439 | .00067617 | .00114714 | .00168609 | .00210959 |
+| Slope width | .03745918 | .00014294 | .03710310 | .03746561 | .03769630 | .03780081 | .03794794 |
+| Fitted width | .03755197 | .00014411 | .03717991 | .03755906 | .03778801 | .03789336 | .03804423 |
+| Gap (%) | .247710 | .051941 | .130905 | .244765 | .332876 | .374729 | .397334 |
+| Odd max | .00133581 | .00111866 | .00001650 | .00105225 | .00341664 | .00547227 | .00708299 |
+| Interior saturation | .00059893 | .00004731 | .00052167 | .00059042 | .00068304 | .00076979 | .00078835 |
+| Exterior saturation | .00058996 | .00006055 | .00040408 | .00059013 | .00068845 | .00072647 | .00076310 |
+| Interior finite reference | .00018605 | .00004731 | .00010879 | .00017754 | .00027016 | .00035691 | .00037546 |
+| Exterior finite reference | .00017709 | .00006051 | .00000219 | .00017724 | .00027557 | .00031358 | .00035022 |
+
+Every sampled profile decreased strictly at all three resolutions. All
+rise counts and magnitudes were zero. Ray IDs below are zero-based.
+
+| Largest measurement | Ray | Interface point | Signed peak and position if local |
+|---|---:|---|---|
+| Source max and RMS, both widths | 2761 | (−.771019, −.622946, −.368413) | +.00607389 at s/ε₀ = 1.25, (−.809388, −.642942, −.386446) |
+| Fitted max and RMS | 2438 | (.121543, 1.142731, −.223213) | −.00411589 at −2.10, (.115946, 1.067579, −.200356) |
+| Odd max | 2438 | (.121543, 1.142731, −.223213) | −.00708299 at ±1.70 |
+| Relative width gap | 3323 | (−.118326, .811101, −.652501) | — |
+| Both interior endpoint metrics | 2294 | (.146362, 1.160324, −.141796) | −6 |
+| Both exterior endpoint metrics | 3556 | (−.090317, .676089, −.742820) | +6 |
+
+### Sampling and fitting sensitivity
+
+Direction means for the full window follow. The final column compares
+paired widths with the primary grid using the maximum absolute difference.
+
+| Samples | Source max | Source RMS | Fitted max | Fitted RMS | Odd max | Fitted width | Max width change |
+|---:|---:|---:|---:|---:|---:|---:|---:|
+| 121 | .002349566 | .001106951 | .001381713 | .000732112 | .001335447 | .03755196715 | 2.83e−9 |
+| 241 | .002350467 | .001109175 | .001382048 | .000733536 | .001335806 | .03755196531 | 0 |
+| 481 | .002350685 | .001110292 | .001382133 | .000734251 | .001335894 | .03755196437 | 1.45e−9 |
+
+From 241 to 481 the largest paired changes in source and fitted RMS were
+3.41e−6 and 2.16e−6. Equal sample weighting changes the relative weight
+of endpoints with resolution. Maxima can also move as more samples enter
+the grid. The central slope is independent of this sampling.
+
+Refit centered subsets of the primary grid at fixed spacing, then change
+bounds and tolerance separately on the full primary grid. Changes below
+are absolute paired differences from the default 241-point fit.
+
+| Variant | Samples | Mean width | Mean change | Max change |
+|---|---:|---:|---:|---:|
+| ±2ε₀ | 81 | .03751964790 | 3.23e−5 | 5.11e−5 |
+| ±4ε₀ | 161 | .03755028785 | 1.68e−6 | 2.60e−6 |
+| ±6ε₀ | 241 | .03755196531 | 0 | 0 |
+| Bounds [0.05,20] × ε₀ | 241 | .03755196519 | 1.69e−10 | 5.32e−10 |
+| xatol 1e−10 | 241 | .03755196532 | 1.23e−11 | 5.55e−10 |
+
+All 28,672 minimizations completed with zero failures and zero boundary
+solutions. As a separate check on the three full-window exports, the
+largest absolute mean residual times log-width derivative (mean of the
+product) was 3.73e−10. These checks support numerical stability on these
+profiles without proving a unique global minimum for arbitrary fields.
+
+### Interpretation
+
+Fitted and slope widths correlate strongly (Pearson 0.990855), yet all
+4,096 fitted widths exceed the corresponding local slope widths. The
+shorter fitting window moves the mean toward the slope estimate by much
+more than the observed grid or optimizer sensitivity. Adjusting width
+reduces mean RMS by 33.87%. Width alone cannot remove the even part of a
+profile. At ray 2438 any odd template must leave a maximum discrepancy
+of at least half the largest absolute odd sum, 0.00354150, by the triangle
+inequality. This helps explain the remaining discrepancy there.
+
+These are sampled shape differences from a model profile. They do not
+establish an implementation error, a physical acceptance threshold,
+historical training parameters, equilibrium or optimization convergence.
+Straight normal lines need not follow the spatially varying gradient away
+from the interface. Discrete monotonicity does not preclude excursions
+between nodes. Direction means approximate solid-angle averages and
+give no surface-area weighting. Angular sampling and the finite interval
+limit the reported extrema.
+
+### Reproduction and files
+
+From the repository root in PowerShell, use the existing vesicle-geometry
+environment. The first module regenerates all data and figures from the
+checkpoint without reading any earlier experiment.
+
+~~~powershell
+$python = Join-Path $HOME "miniforge3\envs\vesicle-geometry\python.exe"
+$env:MPLCONFIGDIR = Join-Path $PWD "outputs\mpl"
+$env:PYTHONDONTWRITEBYTECODE = "1"
+& $python -m analysis.normal_profiles
+$pytestTemp = Join-Path $env:TEMP ("vesicle-pytest-" + [guid]::NewGuid().ToString())
+& $python -m pytest -q --durations=10 --basetemp "$pytestTemp" -p no:cacheprovider
+~~~
+
+The initial numerical experiment took 7.75 s with one PyTorch CPU thread and
+figure generation took 3.81 s (internal timers). The initial II-B.3a validation
+run passed 103 tests in 8.14 s, including all 85 earlier tests, with one existing PyTorch
+FutureWarning. Under ignored outputs/normal_profiles/ the files are
+
+- profiles.npz with points, directions, gradients, normals, root residuals,
+  finest signed distances, neural profiles and reference values.
+- metrics_121.csv, metrics_241.csv and metrics_481.csv with ray IDs,
+  center coordinates and per-line diagnostics. The primary file adds
+  window2, window4, wider and looser fitted widths.
+- summary.json with settings, checks, optimizer records, statistics
+  including P05, both extremum locations and signed peaks.
+- 01_profiles, 02_residuals, 03_widths, 04_width_comparison, 05_symmetry
+  and 06_sampling_convergence in 300 dpi PNG and PDF. The first figure
+  selects minimum, upper median and maximum source RMS ranks. The second
+  uses pointwise direction percentiles. The fifth reflects the two sides
+  for rays 2438 and 2449, the extreme signed departures from odd symmetry.
+  The sixth subtracts
+  the 481-point mean width to display the small changes.
+
+### II-B.3a refinement — Separating even and odd residuals
+
+Use the same reconstructed centers, fixed normals, sampling weights and
+centered fits as above. For one direction let
+
+$$
+E(s)=\tfrac12[p(s)+p(-s)],\quad O(s)=\tfrac12[p(s)-p(-s)],\quad
+D_{\rm odd}(s)=O(s)-T_{\rm fit}(s).
+$$
+
+The earlier odd-symmetry diagnostic is twice the maximum magnitude of E.
+The remaining odd residual measures a different property. It quantifies
+the mismatch between the odd part of the observed profile and the odd
+template. For any centered odd candidate $T_e$, products $E(O-T_e)$
+cancel in pairs on a symmetrically weighted grid, and the central product
+vanishes. Writing $\langle\cdot\rangle$ for the sample mean gives
+
+$$
+\langle(p-T_e)^2\rangle=\langle E^2\rangle+\langle(O-T_e)^2\rangle.
+$$
+
+The first term is independent of e. Thus the odd part alone determines the
+set of optimal widths. The statement assumes a fixed center and symmetric
+weights. It need not hold if the center is fitted or one side is truncated.
+
+At the fitted width the absolute difference between squared fitted RMS
+and the sum of the two squared component RMS values must be at most
+$32u(R_{\rm fit}+u)$, with $u=2^{-52}$ and R the per-profile RMS. Phase
+values are order one. Rounding in forming and subtracting components can
+perturb the residual by order u, giving squared changes of order uR plus
+$u^2$. The factor 32 allows the paired operations, squaring and float64
+reductions on these grids. This is a numerical check of the decomposition.
+
+The pooled even share is $\sum_i R_{E,i}^2/\sum_i R_{{\rm fit},i}^2$.
+Equal node counts make this the ratio of the two sums over all nodes and
+directions. It weights individual shares by squared fitted RMS. The
+direction mean instead averages defined individual ratios equally.
+The same rules apply to the remaining odd share. A denominator RMS at
+or below $\sqrt{u}=1.49\times10^{-8}$ has a mean square at or below
+unit-scale machine precision. Suppress that ratio, including for the
+quality statistic below. Pooled ratios use the pooled RMS guard and sum
+all contributions before division. Missing values are empty CSV cells
+and JSON nulls, with defined counts for summaries. No checkpoint ratios
+were suppressed. The reporting floor is independent of physical accuracy.
+
+| Nodes | Pooled even | Pooled odd | Mean even share | Mean odd share | Max squared identity error |
+|---:|---:|---:|---:|---:|---:|
+| 121 | 39.486618% | 60.513382% | 27.075992% | 72.924008% | 2.47e−20 |
+| 241 | 39.494428% | 60.505572% | 27.080513% | 72.919487% | 1.56e−20 |
+| 481 | 39.498410% | 60.501590% | 27.082818% | 72.917182% | 1.29e−20 |
+
+An independent check on the prior exports used the reversal J and
+residual vector r over all directions. Expanding $\|(r+Jr)/2\|^2$
+gives the even share $(1+r^T Jr/(r^T r))/2$. This reproduced the table
+to roundoff. At 241 nodes the direction means of the component RMS
+values were 0.000371011 (even) and 0.000587596 (remaining odd).
+
+| Ray | Source RMS | Fitted RMS | RMS decrease | Even RMS | Remaining odd RMS | Squared shares, even / odd |
+|---:|---:|---:|---:|---:|---:|---:|
+| 2761 | .003300119 | .000605966 | .002694152 (81.638%) | .000057570 | .000603226 | 0.9026% / 99.0974% |
+| 2438 | .002274795 | .002109593 | .000165202 (7.262%) | .001970857 | .000752402 | 87.2796% / 12.7204% |
+
+The largest source discrepancy occurs on ray 2761, where changing the
+width removes much of the discrepancy. Ray 2438 retains a large even
+component for every centered odd template. These percentages describe
+squared phase residuals. They have no bending-energy interpretation.
+
+### Strict decrease and signed width differences
+
+The maximum signed forward increment includes negative steps. This
+distinguishes a decreasing sequence from a plateau, even when both
+have zero positive rises. Width signs compare the fitted width to the
+slope width directly. The signed gap divides their difference by the
+positive slope width. The existing absolute gap and rise metrics remain.
+
+| Nodes | Largest forward step | Zero steps | Strictly decreasing | Positive / negative / equal width differences | Mean signed gap |
+|---:|---:|---:|---:|---:|---:|
+| 121 | −5.77018e−5 | 0 | 4096 | 4096 / 0 / 0 | +0.247715% |
+| 241 | −2.78532e−5 | 0 | 4096 | 4096 / 0 / 0 | +0.247710% |
+| 481 | −1.36859e−5 | 0 | 4096 | 4096 / 0 / 0 | +0.247708% |
+
+### Direct preactivation and fixed-normal derivatives
+
+The original PhaseFieldNet computes two affine-sigmoid blocks followed
+by an affine scalar F and a final tanh. The diagnostic in
+analysis/normal_preactivation.py loads a separate hash-verified copy
+of the same CPU float64 parameters with strict keys and frozen weights.
+It calls hidden0, hidden1 and out[0] in order. The original forward path
+remains the phase reference. Over 1,970,176 samples the maximum
+$|\tanh F-\phi|$ was 1.11e−16. On 854,269 nodes with $|\phi|\le0.95$,
+the largest difference from $\operatorname{arctanh}\phi$ was 6.66e−16.
+The inverse derivative $1/(1-\phi^2)$ is at most 10.26 there and diverges
+toward saturation. The forward budget of 5e−14 follows the earlier
+float64 network comparison. Allowing for this inverse amplification
+and elementary function rounding gives 6e−13 for the inverse check.
+
+Let $f(s)=F(x_i+s n_i)$. Only the scalar displacement is tracked by
+automatic differentiation (AD). The coordinates and normal are constant.
+Each output depends only on its own displacement. Differentiating the sum
+therefore returns separate derivatives for all 4,096 directions. With
+$c=p(0)$ and $g=\|\nabla\phi(x_i)\|$, the exact identities are
+
+$$
+-g=p'(0)=(1-c^2)F_n,\qquad
+\phi_{nn}=(1-c^2)(F_{nn}-2c F_n^2),\qquad
+F_{nn}=n_i^T H_F n_i .
+$$
+
+At an exact root, $f(0)=0$, $F_n=-g$ and $F_{nn}=\phi_{nn}$. At the
+reconstructed roots, maximum $|f(0)|$ was 4.44e−12. The maxima of
+$|F_n+g|$ and $|F_{nn}-\phi_{nn}|$ were 7.11e−15 and 3.20e−9. The
+second difference has the expected scale $2|c|g^2$. Using the exact
+chain rule reduced its maximum to 9.57e−13. Absolute guards of 2e−12
+and 2e−11 allow float64 accumulation and cancellation in the first
+and second derivatives, including intermediate scales of order g and
+$g^2$ and different batch shapes. The observed $F_{nn}$ range was
+[−5.760597, 3.050195] in inverse squared solver length.
+
+### Independent verification by differences
+
+Use $D_h=[f(h)-2f(0)+f(-h)]/h^2$ with the three nested spacings.
+Smoothness gives $D_h=F_{nn}+h^2 f^{(4)}(0)/12+O(h^4)$.
+The combination $R_h=(4D_h-D_{2h})/3$ cancels the leading term.
+Absolute differences from AD over all directions follow.
+
+| Method, finer nodes | Median | RMS | P95 | P99 | Max |
+|---|---:|---:|---:|---:|---:|
+| Centered 121 | 2.246e−4 | 2.840e−4 | 5.289e−4 | 7.004e−4 | 7.578e−4 |
+| Centered 241 | 5.616e−5 | 7.102e−5 | 1.322e−4 | 1.751e−4 | 1.895e−4 |
+| Centered 481 | 1.404e−5 | 1.776e−5 | 3.306e−5 | 4.378e−5 | 4.736e−5 |
+| Richardson 241 | 7.955e−9 | 1.175e−8 | 2.185e−8 | 2.730e−8 | 3.102e−8 |
+| Richardson 481 | 3.178e−9 | 4.804e−9 | 9.540e−9 | 1.215e−8 | 1.614e−8 |
+
+The raw errors decrease about fourfold per halving. Richardson reaches
+a regime where cancellation matters. At the finest spacing check
+$|R_h-F_{nn}|\le 2|R_h-R_{2h}|/15+6\times10^{-13}/h^2$.
+The factor 15 follows from fourth-order scaling, with a factor two
+allowance for higher terms. The roundoff term allows approximately
+1e−13 absolute error per near-center affine evaluation, including
+coordinate formation and cancellation across network layers. The
+absolute stencil weights after extrapolation sum to less than six
+in units of $1/h^2$. This is a conservative numerical check. The two
+paths share network evaluations and are subject to floating-point error.
+
+### Analytical prediction of the even component
+
+Oddness of tanh relates opposite arguments. Spatial antisymmetry requires
+$f(-s)=-f(s)$ because tanh is injective. A nonlinear odd f still yields
+an odd phase profile. An even part in f breaks that spatial symmetry.
+At an exact zero, set $a=g$ and $b=F_{nn}$. Taylor expansion gives
+
+$$
+f(s)=-as+\tfrac12bs^2+O(s^3).
+$$
+
+Write f as its odd part v plus its even part w. The even phase equals
+$[\tanh(v+w)-\tanh(v-w)]/2=w\operatorname{sech}^2(v)+O(w^3)$.
+Using $v=-as+O(s^3)$ and $w=bs^2/2+O(s^4)$ gives the prediction
+
+$$
+\widehat E(s)=\tfrac12bs^2\operatorname{sech}^2(as).
+$$
+
+This retains the slope-dependent tanh response and neglects higher
+spatial terms and nonlinear powers of the even perturbation. The root
+residual is left intact in the measurements. The prediction uses only
+central derivatives, with no fitted coefficients. It is local and its
+accuracy across the full window is an empirical question.
+
+Define $Q=1-\sum(E-\widehat E)^2/\sum E^2$ using all directions and
+nodes for the pooled statistic, or one row for individual Q. A negative
+Q means the squared prediction error exceeds that of predicting zero
+even phase. All such values are retained.
+
+| Nodes | Pooled RMS E | Pooled RMS prediction | Pooled RMS error | Max absolute error | Pooled Q | Mean Q |
+|---:|---:|---:|---:|---:|---:|---:|
+| 121 | .000482653 | .000476558 | .000052768 | .000210717 | .98804727 | .78847453 |
+| 241 | .000483646 | .000477542 | .000052861 | .000210717 | .98805432 | .78846935 |
+| 481 | .000484145 | .000478036 | .000052907 | .000210717 | .98805790 | .78846676 |
+
+| Nodes | Min Q | P05 | Median | P95 | Max Q | Negative Q |
+|---:|---:|---:|---:|---:|---:|---:|
+| 121 | −2.04503 | −.50801 | .981405 | .999722 | .999999 | 284 |
+| 241 | −2.04573 | −.50794 | .981419 | .999722 | .999999 | 284 |
+| 481 | −2.04609 | −.50791 | .981426 | .999722 | .999999 | 284 |
+
+The largest absolute prediction errors occur on rays 2471, 2560, 2416,
+2505 and 2382 in descending order on all three grids. The extreme signed
+error on ray 2471 was −0.000210717 at $|s|=0.105$. The smallest primary
+Q occurred on ray 3180. Pooled Q weights the individual results by
+measured even mean square. It can be high even when many small signals
+are poorly predicted. The independent inverse-tanh check on the prior
+241-point data with Richardson differences gave pooled Q = 0.988054319.
+
+### Peak position and resolution
+
+For nonzero b, maximize $u^2\operatorname{sech}^2u$ on the positive
+half-line with $u=as$. Its derivative is
+$2u\operatorname{sech}^2u(1-u\tanh u)$. Since $u\tanh u$ increases
+from zero without bound, there is one positive maximum. Solving by
+bracketing on [0,2] gives
+
+$$
+u_*=1.19967864026,\qquad
+s_*=u_*/g=\sqrt{2}u_*\epsilon_{\rm slope}
+=1.696601804\,\epsilon_{\rm slope}.
+$$
+
+The two peaks are at opposite signed distances. Report the magnitude
+at the largest sampled absolute even phase and compare with the
+continuous prediction. The units in the following tables use the
+source reference $\epsilon_0$, distinct from the local slope width.
+
+| Ray | AD F_nn | Primary Q | Predicted distance / ε₀ | Measured 121 / 241 / 481 |
+|---:|---:|---:|---:|---|
+| 2438 | −5.76059713 | .998510 | 1.68478 | 1.70 / 1.70 / 1.70 |
+| 2449 | +3.04628073 | .999734 | 1.70531 | 1.70 / 1.70 / 1.70 |
+| 2761 | +0.27469105 | −.402294 | 1.71687 | 1.40 / 1.35 / 1.35 |
+
+| Nodes | Half step / ε₀ | Median absolute gap / ε₀ | P95 gap / ε₀ | Within half step |
+|---:|---:|---:|---:|---:|
+| 121 | .05 | .09863 | .90134 | 1468 / 4096 |
+| 241 | .025 | .08910 | .90065 | 848 / 4096 |
+| 481 | .0125 | .07994 | .88666 | 454 / 4096 |
+
+Both measured and predicted RMS clear the numerical floor on every
+direction. Suppress a peak comparison when either signal fails that
+guard. A nearly flat or negligible signal can have an unstable argmax
+even if the amplitude error is small. The half-step band describes
+the grid scale and shrinks under refinement. It is no error bound
+on this local model. The tail of location errors persists on the fine
+grid, especially where higher terms can shift or replace the central
+peak. Ray 2761 illustrates a sign change of the measured even part away
+from the center that the quadratic expression cannot capture.
+
+### Dependence of approximation quality on the measured even-component amplitude
+
+Across the 4,096 directions at 241 nodes, let $A_i$ be measured even RMS
+and $B_i$ the RMS error of the quadratic prediction. The weakest group
+includes $A_i\le P_{10}$ and the strongest includes $A_i\ge P_{90}$.
+Linear interpolation between ordered amplitudes gives thresholds of
+6.628808e−5 and 7.464567e−4 respectively. Selection uses full precision.
+For a group of N directions, the pooled RMS values are
+$\sqrt{\sum_i A_i^2/N}$ and $\sqrt{\sum_i B_i^2/N}$, and pooled
+$Q=1-\sum_i B_i^2/\sum_i A_i^2$. Equal node counts cancel in the ratio.
+The peak gap is the absolute difference between measured and predicted
+peak distances divided by $\epsilon_0=0.0375$. Half a step in these
+units is $12/(2\times240)=0.025$.
+
+| Group | Directions | Pooled even RMS | Pooled error RMS | Pooled Q | Negative Q | Median normalized peak gap | Within half a step |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Weakest | 410 | 4.599033e−5 | 4.785636e−5 | −0.082795 | 205 | 0.413449 | 4 (0.97561%) |
+| Strongest | 410 | 1.104525e−3 | 4.812956e−5 | 0.998101 | 0 | 0.011878 | 295 (71.95122%) |
+
+Across both groups and the intervening directions, the 284 directions
+with negative individual Q account for **6.934% of directions**, **0.09837%
+of total squared measured even phase** and **14.18178% of total squared
+approximation error**. Each share divides the corresponding count or
+sum of squares for negative Q by its total across all directions.
+
+The strongest group has about 24 times the pooled measured amplitude,
+yet the absolute RMS errors differ by only 0.57%. A similar error has
+a larger effect on Q when the measured mean square is small. Neglected
+higher-order spatial terms could also matter more relative to a weak
+quadratic signal. Because measured amplitude determines group membership
+and enters the denominator of Q, this comparison is descriptive. It
+establishes neither causality, a universal error floor nor a physical
+mechanism.
+
+Reproduce from the saved CSV at the repository root. All denominators
+and peak positions are resolved for these data.
+
+~~~python
+import numpy as np
+
+d = np.genfromtxt("outputs/normal_profiles/metrics_241.csv", names=True, delimiter=",")
+a, b = d["even_rms"]**2, d["even_error_rms"]**2
+gap = np.abs(d["even_peak_s"] - d["predicted_peak_s"]) / 0.0375
+lo, hi = np.percentile(d["even_rms"], [10, 90], method="linear")
+neg = b > a  # individual Q < 0
+for group in (d["even_rms"] <= lo, d["even_rms"] >= hi):
+    x, y = a[group].mean(), b[group].mean()
+    print(group.sum(), np.sqrt(x), np.sqrt(y), 1-y/x, neg[group].sum(),
+          np.median(gap[group]), 100*np.mean(gap[group] <= 0.025))
+print(neg.sum(), 100*neg.mean(), 100*a[neg].sum()/a.sum(), 100*b[neg].sum()/b.sum())
+~~~
+
+### Additional validation, exports and scope
+
+The new tests cover even, odd and mixed perturbations, independent
+re-optimization of the odd part, pooled versus direction means,
+asymmetric grids, inconsistent RMS, negligible denominators, plateaus
+and all three width signs. Linear, cubic, positive and negative
+quadratic and mixed preactivations use an oblique fixed normal at an
+exact zero. Polynomial derivative references allow 2e−14 for short
+float64 dot products and AD, with dyadic grid offsets for exact
+polynomial cancellation in the centered stencil. For a purely quadratic
+perturbation of a linear f, the even expansion in w above leaves an
+error cubic in b. Halving b twice from 0.08 at a = 2 reduced RMS error
+by factors within 0.2% of eight, allowing the next term of order
+$b^5$ on [−1,1]. A separate bounded maximization checks the peak
+prediction to 2e−8 in distance on a unit interval. Synthetic reversed
+sign predictions confirm negative Q survives export calculations.
+
+The same reproduction commands above regenerate all results. The
+refined numerical run took 21.54 s and figure export 6.31 s. The final
+refined II-B.3a validation run passed 118 tests in 9.27 s with the existing
+PyTorch warning. These included the initial 103 cases and 15 new cases.
+The prior CSV columns, NPZ arrays and
+JSON measurements were compared with the saved pre-refinement files
+and preserved exactly, excluding elapsed time.
+
+The three CSV files append the decomposition, increments, signed gap,
+RMS reduction, predictions, peak distances and derivative estimates.
+The derivative columns use the same nested grids in all three tables.
+The NPZ adds direct preactivation and derivative arrays. The JSON
+adds checks, distribution summaries, example rays, pooled statistics
+and counts. Figure 01 marks five exterior samples in the detail view.
+Figures 03–06 clarify widths and symmetry. Figure 07 compares signed
+residual components. Figures 08 and 09 show preactivation and even
+phase predictions with signed differences below each panel. All nine
+figures are exported in PNG and vector PDF.
+
+These diagnostics describe the learned field on fixed lines. The
+directional second derivative of the scalar preactivation is distinct
+from geometric mean curvature of a level surface. No geometric
+curvature or diffuse-interface functional was evaluated. The analysis
+does not establish an exact signed-distance representation or identify
+a training, architectural, sampling, constraint or physical cause for
+the measured departures. No equilibrium or physical acceptance claim
+follows from these fractions or approximation statistics.
